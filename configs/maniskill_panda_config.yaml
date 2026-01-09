@@ -1,0 +1,105 @@
+# ManiSkill Panda Robot Configuration for RDT2 Cross-Embodiment Transfer
+# Based on RDT2's eval_bimanual_fr3_config.yaml
+
+# =============================================================================
+# Cross-Embodiment Transfer Parameters
+# =============================================================================
+
+# Gripper Configuration
+gripper:
+  # RDT2 training gripper (zhixing)
+  source_open_width: 0.12      # meters - RDT2 was trained with this
+  source_closed_width: 0.0
+
+  # ManiSkill Panda gripper
+  target_open_width: 0.04      # meters - Panda's actual gripper width
+  target_closed_width: -0.01   # slight negative for force on thin objects
+
+  # Conversion: RDT2 [0, 0.12] -> ManiSkill [-1, 1]
+  # formula: (gripper / 0.12) * 2 - 1
+
+# TCP Frame Transform (Policy frame -> Robot TCP frame)
+# RDT2 FR3 uses tx_tracker_to_tcp with Y=0.062553, Z=-0.026733
+tx_tracker_to_tcp:
+  - [1.0, 0.0, 0.0, 0.0]
+  - [0.0, 1.0, 0.0, 0.062553]
+  - [0.0, 0.0, 1.0, -0.026733]
+  - [0.0, 0.0, 0.0, 1.0]
+
+# Coordinate Frame Alignment
+# ManiSkill Panda uses same convention as FR3 (no rotation needed)
+# Set to identity if no rotation needed
+unified_tx: null  # or identity matrix
+
+# =============================================================================
+# Action Space Configuration
+# =============================================================================
+
+action_space:
+  # ManiSkill pd_ee_delta_pose expects:
+  # [pos_delta_x, pos_delta_y, pos_delta_z, rot_euler_x, rot_euler_y, rot_euler_z, gripper]
+
+  # Position delta limits (ManiSkill controller limits)
+  pos_lower: -0.1  # meters per step
+  pos_upper: 0.1
+
+  # Rotation delta limits
+  rot_lower: -0.1  # radians per step
+  rot_upper: 0.1
+
+  # Gripper action range
+  gripper_lower: -1.0  # closed
+  gripper_upper: 1.0   # open
+
+# =============================================================================
+# Scale Factors for Cross-Embodiment
+# =============================================================================
+
+scale_factors:
+  # Position scale: RDT2 outputs very small deltas, need amplification
+  # Recommended range: 5000 - 20000
+  pos_scale: 10000.0
+
+  # Rotation scale: usually keep at 1.0 (or 0 to ignore rotation)
+  rot_scale: 0.0  # Set to 0 because RDT2 rotation output is broken
+
+  # Workspace scale ratio (if robots have different workspace sizes)
+  # FR3 vs Panda: similar workspace, no scaling needed
+  workspace_scale: 1.0
+
+# =============================================================================
+# Camera Configuration
+# =============================================================================
+
+cameras:
+  # RDT2 expects 384x384 images from wrist camera
+  input_resolution: [384, 384]
+
+  # ManiSkill camera to use
+  primary_camera: "hand_camera"   # wrist camera for panda_wristcam
+  fallback_camera: "base_camera"  # if hand_camera not available
+
+# =============================================================================
+# Notes for Cross-Embodiment Transfer
+# =============================================================================
+
+# Key differences between RDT2 training setup and ManiSkill:
+#
+# 1. Gripper Width:
+#    - RDT2 zhixing gripper: 12cm open
+#    - ManiSkill Panda: 4cm open
+#    - Solution: Scale gripper values by ratio (0.12 -> 0.04)
+#
+# 2. TCP Frame:
+#    - RDT2 outputs positions in policy frame
+#    - Need to transform to actual TCP frame using tx_tracker_to_tcp
+#    - For relative_delta approach, this is less critical
+#
+# 3. Action Scale:
+#    - RDT2 consecutive deltas are ~0.0001 meters
+#    - ManiSkill pd_ee_delta_pose expects ~0.01-0.1 meters
+#    - Solution: pos_scale = 10000 to amplify
+#
+# 4. Visual Input:
+#    - RDT2 expects wrist camera view
+#    - Use panda_wristcam robot in ManiSkill for hand_camera

@@ -1,0 +1,186 @@
+# =============================================================================
+# ManiSkill Panda WristCam Configuration for RDT2 Cross-Embodiment Transfer
+# =============================================================================
+#
+# Reference: RDT2/configs/robots/eval_bimanual_fr3_config.yaml
+# Target: ManiSkill panda_wristcam robot
+#
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Robot Configuration
+# -----------------------------------------------------------------------------
+robot:
+  type: "panda_wristcam"
+  urdf: "panda_v3.urdf"
+
+  # End-effector link name
+  ee_link: "panda_hand_tcp"
+
+  # TCP offset from panda_hand (from URDF)
+  # <joint name="panda_hand_tcp_joint">
+  #   <origin xyz="0 0 0.1034"/>
+  tcp_offset_from_hand:
+    x: 0.0
+    y: 0.0
+    z: 0.1034  # 10.34cm below hand in URDF frame
+
+# -----------------------------------------------------------------------------
+# Camera Configuration
+# -----------------------------------------------------------------------------
+camera:
+  name: "hand_camera"
+  mount_link: "camera_link"
+
+  # Camera mount from panda_hand (from URDF)
+  # realsense_joint: xyz="0.035 0 0.036" rpy="0 -1.5707 3.1415"
+  # camera_link_joint: xyz="0 0.02 0.0115"
+  mount_offset_from_hand:
+    x: 0.035
+    y: 0.0
+    z: 0.036
+    # Plus rotation: -90° pitch, 180° yaw
+
+  # ManiSkill default resolution (will be resized to 384x384 for RDT2)
+  resolution:
+    width: 128
+    height: 128
+
+  # RDT2 expected resolution
+  rdt2_resolution:
+    width: 384
+    height: 384
+
+# -----------------------------------------------------------------------------
+# Gripper Configuration
+# -----------------------------------------------------------------------------
+gripper:
+  # Source: RDT2 training gripper (zhixing)
+  source:
+    type: "zhixing"
+    open_width: 0.12       # 12cm
+    closed_width: 0.0      # 0cm
+    finger_thickness: 0.023
+
+  # Target: ManiSkill Panda gripper
+  target:
+    type: "panda_gripper"
+    open_width: 0.04       # 4cm (from URDF: upper limit)
+    closed_width: -0.01    # -1cm (slight force on thin objects)
+
+  # Conversion formula:
+  # RDT2 gripper ∈ [0, 0.12] → ManiSkill action ∈ [-1, 1]
+  # action = (gripper / 0.12) * 2 - 1
+  conversion:
+    scale: 0.12            # divide by this
+    offset: -1.0           # then *2 + offset
+
+# -----------------------------------------------------------------------------
+# Coordinate Frame Transforms
+# -----------------------------------------------------------------------------
+transforms:
+  # RDT2 FR3 tx_tracker_to_tcp (reference)
+  # This transforms from tracker/policy frame to TCP frame
+  rdt2_fr3_tx_tracker_to_tcp:
+    - [1.0, 0.0, 0.0, 0.0]
+    - [0.0, 1.0, 0.0, 0.062553]   # Y offset
+    - [0.0, 0.0, 1.0, -0.026733]  # Z offset (negative = above TCP)
+    - [0.0, 0.0, 0.0, 1.0]
+
+  # ManiSkill Panda: camera_link relative to panda_hand_tcp
+  # Approximate calculation:
+  # camera is at (0.035, 0, 0.036) from hand
+  # tcp is at (0, 0, 0.1034) from hand
+  # So camera relative to tcp: (0.035, 0, 0.036 - 0.1034) = (0.035, 0, -0.0674)
+  camera_to_tcp:
+    x: 0.035
+    y: 0.0
+    z: -0.0674  # camera is above TCP
+
+  # For relative_delta approach, we compute deltas between consecutive
+  # RDT2 outputs, so absolute frame transforms are less critical.
+  # The main adjustment is the action scale.
+
+# -----------------------------------------------------------------------------
+# Action Space Configuration
+# -----------------------------------------------------------------------------
+action_space:
+  # ManiSkill pd_ee_delta_pose controller expects:
+  # [delta_x, delta_y, delta_z, delta_roll, delta_pitch, delta_yaw, gripper]
+
+  controller: "pd_ee_delta_pose"
+
+  # Controller limits (from panda.py)
+  position:
+    lower: -0.1  # meters per step
+    upper: 0.1
+  rotation:
+    lower: -0.1  # radians per step
+    upper: 0.1
+  gripper:
+    lower: -1.0  # closed
+    upper: 1.0   # open
+
+# -----------------------------------------------------------------------------
+# Cross-Embodiment Scale Factors
+# -----------------------------------------------------------------------------
+scale_factors:
+  # Position scale: RDT2 consecutive deltas are ~0.00001-0.0001m
+  # ManiSkill expects ~0.01-0.1m per step
+  # Scale factor: 5000 ~ 20000
+  pos_scale: 10000.0
+
+  # Rotation scale: RDT2 rotation output seems broken (large values)
+  # Set to 0 to ignore rotation and maintain current orientation
+  rot_scale: 0.0
+
+  # Alternative: if rotation works, use small scale
+  # rot_scale: 0.1
+
+# -----------------------------------------------------------------------------
+# Approach Configuration
+# -----------------------------------------------------------------------------
+approach:
+  # Recommended approach for cross-embodiment
+  name: "relative_delta"
+
+  # Description:
+  # 1. RDT2 outputs absolute positions in policy frame
+  # 2. Compute delta between consecutive timesteps: delta = pos[t] - pos[t-1]
+  # 3. Scale delta by pos_scale
+  # 4. Apply to ManiSkill robot
+  #
+  # Advantages:
+  # - Avoids coordinate frame mismatch (all deltas computed in same frame)
+  # - Works regardless of absolute position differences
+  #
+  # Limitations:
+  # - First timestep has no delta (set to zero)
+  # - Scale factor needs manual tuning
+
+  # Axis remapping (if coordinate conventions differ)
+  axis_remap: "xyz"    # no remapping
+  axis_signs: "+++"    # no sign flipping
+
+# -----------------------------------------------------------------------------
+# Evaluation Settings
+# -----------------------------------------------------------------------------
+evaluation:
+  env_id: "PickCube-v1"
+  max_steps: 300
+  num_trajectories: 10
+
+  # Video recording
+  save_video: true
+  video_fps: 30
+  output_dir: "/workspace/videos"
+
+# -----------------------------------------------------------------------------
+# Debug Settings
+# -----------------------------------------------------------------------------
+debug:
+  print_raw_actions: true
+  print_converted_actions: true
+  print_ee_position: true
+  print_object_distance: true
+  save_input_images: false

@@ -1,0 +1,29 @@
+
+env/
+rdt2/
+RDT2/
+**/__pycache__/
+*.log
+.cache/
+.nv/
+pylibs/
+tmp/
+videos/
+# Ignore video files
+*.mp4
+videos_ablation/
+
+# Ignore large model files
+pretrained_models/
+
+# Ignore results and generated images
+results/
+result*
+*.png
+
+# Ignore IDE and temporary files
+.marscode/
+=4.37.0
+itertoolssys
+todolist/
+RDT2_ref/
